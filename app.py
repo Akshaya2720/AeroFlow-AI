@@ -151,3 +151,7 @@ def scenario(s:Scenario):
     return dict(baseline=trial(Scenario(airport=s.airport)),scenario=result,
         savings=options,action=f'Increase {best} by one' if best and options[best]>.01
         else 'No measurable gain from one extra unit')
+
+# Register the optional research console after the baseline routes.
+if os.path.exists('operations.py') and os.getenv('AERO_BASE_ONLY') != '1':
+    import operations

@@ -1,0 +1,57 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AeroFlow • Research</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071622;color:#e4f1fb;font:16px/1.5 system-ui}header,section,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #2b4051;padding:18px 4vw}a,b,small{color:#78e2c9}main{max-width:1320px;margin:auto;padding:3vw}h1{font-size:36px;letter-spacing:-1px;margin:0 0 15px}button,input,select{font:inherit;background:#142b3d;color:#deedf7;padding:9px;border:1px solid #395066;border-radius:6px}button,select{cursor:pointer}button:hover,.active{color:#061822;background:#7ce0c6}label{font-size:14px;color:#aec4d5}input{display:block;width:92px}article{padding:22px;margin-top:22px;background:#102536;border-radius:14px;overflow:auto}table{width:100%;text-align:left;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid #2a4154;white-space:nowrap}p{color:#afc7da}i{display:inline-block;background:#69d8c2;height:10px;border-radius:4px;margin-right:8px}pre{white-space:pre-wrap}strong{font-size:25px}section>div{background:#1a3449;padding:14px;border-radius:8px;flex:1;min-width:110px}svg{width:100%;max-height:230px}nav{gap:6px;margin-top:18px}nav button{font-size:14px}
+</style>
+<header><b>AEROFLOW　 /　 RESEARCH</b><small>SIMULATED OPERATIONS</small><a href="/">Flight dashboard</a><a href="/docs">API</a></header>
+<main><h1>Airport intelligence</h1><section id="inputs"><select aria-label="Airport" name="airport"><option>BOM<option>COK<option>DEL<option>HYD<option>BLR</select></section><nav></nav><article aria-live="polite"></article></main>
+<script>
+const $=s=>document.querySelector(s),panel=$('article'),ports=['BOM','COK','DEL','HYD','BLR']
+for(let [k,l,v,min,max,step] of [['gates','Gates',4,1,20],['closed','Closed ID¹',0,0,20],['counters','Lanes',6,1,40],['runway','Slots/h',12,1,60],['rain','Rain +mm',3,0,50],['staffing','Staff ratio',1,.25,1,.05],['demand','Demand ×',1,.5,2,.1],['cancellation','Cancel ratio',0,0,.8,.05]])
+$('#inputs').insertAdjacentHTML('beforeend','<label>'+l+'<input required type=number name='+k+' min='+min+' max='+max+' step='+(step||1)+' value='+v+'></label>')
+const names=['Passengers','Rotations','Gate schedule','Digital twin','Weather & traffic','Anomalies','Rain effect','Models','Monitoring','Data quality']
+let active=0,rev=0
+const fmt=n=>typeof n==='number'?+n.toFixed(3):n
+const table=(cols,rows)=>'<table><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+fmt(c)+'</td>').join('')+'</tr>').join('')+'</table>'
+const bar=n=>'<i style="width:'+Math.min(320,n)+'px"></i>'
+async function load(i){
+ let id=++rev,config={}
+ active=i
+ document.querySelectorAll('nav button').forEach((b,j)=>b.className=i===j?'active':'')
+ for(let el of document.querySelectorAll('#inputs input,select')){
+ if(!el.reportValidity())return
+ config[el.name]=el.value
+ }
+ let port=config.airport
+ panel.textContent='Calculating…'
+ async function api(path,post=false){
+ let res=await fetch('/api/'+path,post?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(config)}:{})
+ if(!res.ok)throw Error('Request failed ('+res.status+'). Check available gates and inputs.')
+ return res.json()
+ }
+ try{
+ let h='<h2>'+names[i]+'　 /　 '+port+'</h2>',r=await api('research')
+ if(!r.matches_data)throw Error('Dataset changed. Run research.py again.')
+ if(i===0)h+='<p>Expected passenger totals from 06:00 on simulated day 100. Empirical 90% ranges use 24 rolling origins.</p>'+table(['Horizon','Passengers','Range','Weekly MAE','8-week MAE'],Object.values(r.passengers[port]).map((f,j)=>[['30 min','1 hour','6 hours','24 hours','7 days'][j],f.prediction,f.low+' – '+f.high,f.weekly_mae,f.rolling_mae]))
+ if(i===0)h+='<p>Additional backtest MAE in passengers</p>'+table(['Minutes','SARIMA','LSTM','XGBoost'],Object.entries(r.comparison[port]).map(([k,f])=>[k,f.SARIMA,f.LSTM,f.XGBoost]))
+ if(i===1){
+ let flights=await api('flights?limit=200')
+ h+='<p>Simulated aircraft chains through '+port+'. Cells show attention model risk of departure delay ≥15 minutes. Select an aircraft to inspect all five legs.</p>'
+ for(let n of new Set(flights.filter(f=>f.origin===port).map(f=>f.plane))){
+ let legs=flights.filter(f=>f.plane===n)
+ h+='<details><summary>Aircraft '+n+'　'+legs.map(f=>f.origin+' '+Math.round(r.day99_risk[n][f.leg]*100)+'%').join(' → ')+' → '+legs[4].destination+'</summary>'+table(['From','To','Observed delay (min)'],legs.map(f=>[f.origin,f.destination,f.departure]))+'</details>'
+ }}
+ if(i===2){let g=await api('schedule',true);h+='<p>CP-SAT · '+g.status+' · cost '+g.cost+' · lower bound '+g.bound+'. ¹ Closed ID 0 keeps all gates open. Times in minutes after midnight.</p>'+table(['Aircraft','Gate','Wait','Occupancy','Interval'],g.plan.map(a=>[a.plane,a.gate||'Remote',a.wait,'<span style="margin-left:'+a.start/5+'px">'+bar((a.end-a.start)/5)+'</span>',a.start+'–'+a.end]))}
+ if(i===3){let v=await api('twin',true);h+='<section>'+Object.entries(v.result).map(([k,n])=>'<div>'+k.replaceAll('_',' ')+'<br><strong>'+fmt(n)+'</strong></div>').join('')+'</section><p>40 simulated days. Times in minutes. One extra unit reduces mean departure delay by the amounts below. Negative values indicate an increase. Staffing and gate closures constrain gains. Extra capacity costs are excluded.</p>'+table(['Resource','Mean saved','5th percentile','95th percentile'],Object.entries(v.minutes_saved_per_extra_unit).map(([k,a])=>[k,...a]))}
+ if(i===4){let v=await api('feed',true);h+='<p>External snapshots only. Nearby OpenSky states include overflights. Weather comes from Open-Meteo. These observations never enter synthetic forecasts.</p>';if(id===rev){panel.innerHTML=h;let pre=document.createElement('pre');pre.textContent=JSON.stringify(v,null,2);panel.append(pre)}return}
+ if(i===5)h+='<p>Isolation Forest flags unusual combinations of inputs. These require review.</p>'+table(['Aircraft','Destination','Rain','Wind','Inbound delay'],(await api('anomalies')).filter(x=>x.origin===port).map(x=>[x.plane,x.destination,x.rain,x.wind,x.inbound]))
+ if(i===6){let [m,l,u]=r.rain_minutes_per_mm;h+='<strong>'+fmt(m)+' minutes / mm</strong><p>All airports · day-clustered 95% interval '+fmt(l)+' to '+fmt(u)+'. Rainfall is randomized in the generator. This adjusted estimate applies only to the synthetic system.</p>'}
+ if(i===7)h+='<p>All airports · average precision for 15-minute delays</p>'+table(['Model','AP'],Object.entries(r.rotation_average_precision))+'<p>Departure MAE in minutes</p>'+table(['Model','MAE'],Object.entries(r.delay_mae))+'<p>Mean absolute SHAP contribution in minutes</p>'+table(['Feature','Contribution'],Object.entries(r.mean_abs_shap).map(([k,n])=>[k,bar(n*35)+fmt(n)]))
+ if(i===8){let m=await api('monitor');h+='<p>Network departure MAE · '+fmt(m.mae)+' minutes. Alert above 6 minutes. Feature alerts above 0.25 standard deviations · '+(m.alerts.join(', ')||'none')+'</p>'+table(['Day','Test MAE'],Object.entries(r.daily_mae).map(([k,n])=>[k,bar(n*35)+fmt(n)]))}
+ if(i===9)h+='<p>All airports · synthetic ledger · benchmark checksum verified</p>'+table(['Check','Count'],Object.entries(await api('data/quality')))
+ if(id===rev)panel.innerHTML=h
+ }catch(e){if(id===rev)panel.textContent=e.message}
+}
+names.forEach((n,i)=>{let b=document.createElement('button');b.textContent=n;b.onclick=()=>load(i);$('nav').append(b)})
+$('#inputs').onchange=()=>load(active)
+load(0)
+</script></html>

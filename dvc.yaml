@@ -1,0 +1,25 @@
+stages:
+  baseline:
+    cmd: python train.py
+    deps: [train.py]
+    outs:
+      - models.joblib:
+          cache: false
+      - rotations.csv:
+          cache: false
+    metrics:
+      - metrics.json:
+          cache: false
+  benchmark:
+    cmd: python research.py
+    deps: [research.py, app.py, operations.py, rotations.csv, models.joblib, metrics.json]
+    outs: [departure.ubj]
+    metrics:
+      - benchmark.json:
+          cache: false
+  passenger:
+    cmd: python horizons.py
+    deps: [horizons.py, train.py, rotations.csv]
+    metrics:
+      - horizons.json:
+          cache: false

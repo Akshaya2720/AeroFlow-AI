@@ -3,3 +3,9 @@ __pycache__/
 *.joblib
 *.csv
 .env
+
+*.ubj
+mlruns/
+mlartifacts/
+*.db
+.dvc/cache/
